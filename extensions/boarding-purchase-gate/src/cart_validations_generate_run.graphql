@@ -1,0 +1,15 @@
+query Input {
+  buyerJourney {
+    step
+  }
+  cart {
+    buyerIdentity {
+      isAuthenticated
+      customer {
+        metafield(namespace: "custom", key: "is_concierge") {
+          value
+        }
+      }
+    }
+  }
+}
