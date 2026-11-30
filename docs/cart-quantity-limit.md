@@ -89,7 +89,13 @@ type = "function"
 
 ```graphql
 query Input {
+  buyerJourney {
+    step
+  }
   cart {
+    buyerIdentity {
+      isAuthenticated
+    }
     lines {
       quantity
     }
@@ -97,7 +103,7 @@ query Input {
 }
 ```
 
-判定に必要な各行の `quantity` **だけ**を取得しています。Function の入力は小さいほど実行が速く、Function の入力サイズ上限・命令数上限にも余裕が出るため、必要最小限のフィールドに絞るのが基本方針です。
+判定に必要なのは各行の `quantity` だけです。`buyerJourney.step` と `cart.buyerIdentity.isAuthenticated` は判定には使わず、[§5.2 の確認ログ](#52-isauthenticated-の確認ログ)のためだけに取得しています。Function の入力は小さいほど実行が速く、Function の入力サイズ上限・命令数上限にも余裕が出るため、本来は必要最小限のフィールドに絞るのが基本方針です(確認が不要になったら、この 2 つとログ出力を外してください)。
 
 ### 3.3 `src/main.rs` — 型生成とエントリポイント
 
@@ -197,8 +203,10 @@ Function の wasm には**バイナリサイズの上限**があるため、サ�
 | `multiple-lines-total-is-30.json` | 12, 18 | エラーなし(複数行の合計が上限ちょうど) |
 | `multiple-lines-total-is-31.json` | 12, 19 | エラー 1 件(複数行の合計が 31) |
 | `multiple-lines-total-is-32.json` | 12, 20 | エラー 1 件(別商品どうしでも合算してブロック) |
+| `buyer-authenticated.json` | 30(`isAuthenticated: true`) | エラーなし(ログイン済みの入力でも同じ判定) |
+| `buyer-identity-null.json` | 30(`buyerIdentity: null`) | エラーなし(`buyerIdentity` が null でも動く) |
 
-境界値(30 / 31)、空カート、複数行にまたがる合算を押さえています。
+境界値(30 / 31)、空カート、複数行にまたがる合算を押さえています。他の fixture は `buyerJourney.step = CART_INTERACTION`、`isAuthenticated = false` の入力です。最後の 2 件は `isAuthenticated` の確認ログ用に追加した入力パターンで、数量判定の結果には影響しません。
 
 ### 4.3 実行方法
 
@@ -253,6 +261,29 @@ mutation {
 > **注意(要確認)**: 現在の [`shopify.app.toml`](../shopify.app.toml) の `scopes` は `write_products` のみです。アプリから `validationCreate` を呼ぶ場合は、通常 `write_validations` スコープが必要になるため、有効化の方法(アプリの UI から行う / CLI・GraphiQL で行う等)に合わせてスコープの追加を検討してください。
 
 `blockOnFailure` は「Function 自体が失敗(クラッシュ・タイムアウト等)した場合にチェックアウトをブロックするか」の設定です。このデモでは数量超過を確実に止めたいので `true` の例を載せていますが、可用性を優先する場合は `false` を検討してください。
+
+### 5.2 `isAuthenticated` の確認ログ
+
+未ログインのときに `cart.buyerIdentity.isAuthenticated` が `false` になることを確かめるため、Function の冒頭で次のログを出しています(`log!`)。
+
+```
+[auth-check] isAuthenticated=false step=Some(CartInteraction)
+[auth-check] buyerIdentity=null step=Some(CartInteraction)   # buyerIdentity が null の場合
+```
+
+確認手順(開発ストア):
+
+1. `npm run dev` を起動し、`cart-quantity-limit` を Validation として有効化しておく。
+2. シークレットウィンドウなど**未ログイン**の状態でカートに商品を追加する。
+3. `app dev` のターミナルに `[auth-check] isAuthenticated=false step=Some(CartInteraction)` が出ることを確認する。実行の詳細は `.shopify/logs/*.json`、または Dev Dashboard の Logs → Functions でも見られる。
+4. 比較として顧客アカウントでログインして同じ操作をし、`true` になることを確認する。
+
+結果: 開発ストアで、未ログインでカートに追加した際のログを確認した。ローカル実行(`shopify app function run`)では、`false` / `true` / `buyerIdentity: null` の 3 パターンでそれぞれ上記のログが出た。
+
+注意:
+
+- ローカルで wasm を動かすときは、素の `cargo build` ではなく `shopify app function build`(または `npm run build`)で作った wasm を使う。素のビルドだと `unknown import: shopify_function_v2::…` で失敗する。
+- ログは 1 kB で切り捨てられる。確認が済んだら、不要なログと入力フィールドは外すこと(本番に残さない)。
 
 ---
 
