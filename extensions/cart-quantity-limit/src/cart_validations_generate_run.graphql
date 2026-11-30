@@ -1,5 +1,11 @@
 query Input {
+  buyerJourney {
+    step
+  }
   cart {
+    buyerIdentity {
+      isAuthenticated
+    }
     lines {
       quantity
     }
